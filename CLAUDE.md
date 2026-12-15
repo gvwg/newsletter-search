@@ -355,9 +355,8 @@ All design questions answered; ready to build.
   refreshes a contents list whose source is pdf (ce/override kept).
 - Fixed: the search page's More results button showed even with every
   result on screen (`#more` display:block overrode `hidden`).
-- deploy.yml warns that cloudflare/wrangler-action@v3 targets Node 20
-  (deprecated, forced onto Node 24 for now); update when a newer major
-  version of the action is released.
+- deploy.yml uses cloudflare/wrangler-action@v4 (Node 24) since 2026-12-15;
+  v3 targeted the deprecated Node 20. Wrangler itself stays pinned.
 
 - `publish-newsletter` skill deprecated 2026-09-27 (Don: too painful via
   Claude in Chrome); moved to `archive/publish-newsletter-skill/` so Claude
@@ -433,6 +432,15 @@ All design questions answered; ready to build.
   Tested: layout reader matches all 6 April-November 2026 lists exactly;
   `toc.py --score` unchanged except 2 junk 2026 reads gone; check.py only the
   known May 2022 finding; live vs local search counts equal or higher.
+
+- Folder read retry (2026-12-15): a scheduled run failed because CE answered
+  the folder request with HTTP 200 but no documents; a rerun was fine (cause
+  unknown, the response was not logged). `harvest.py` now reads the folder up
+  to 3 times (30 s, then 60 s apart, new session each time), also on HTTP
+  errors such as 404, never on 403/429, and logs what CE sent.
+- GitHub does not keep the 3-hour schedule: over 100 scheduled runs to
+  2026-12-15 the median gap was 9 hours, the longest 26. Run Extract
+  newsletters by hand after an upload if it matters.
 
 ## Next steps
 1. Don: check the search site on desktop and phone (headless Edge could not

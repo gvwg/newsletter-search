@@ -31,9 +31,11 @@ import html as htmllib
 import json
 import re
 import sys
+import time
 from collections import Counter
 from urllib.parse import urljoin, urlparse, parse_qs
 
+import requests
 from bs4 import BeautifulSoup
 
 from common import (CATALOG_PATH, DOC_URL, FOLDER_LIST_URL, FOLDER_PATH, LIBRARY_URL,
@@ -45,6 +47,8 @@ MONTHS = {
 }
 SEASONS = {"spring": 4, "summer": 7, "fall": 10, "autumn": 10, "winter": 1}
 MAX_REMOVE = 10   # more removals than this in one run suggests a bad folder read
+FOLDER_TRIES = 3
+FOLDER_RETRY_SECONDS = 30   # wait before the 2nd read; twice this before the 3rd
 FOLDER_DOC_RE = re.compile(r"""loadDetails\(this,"(\d+)"\)'>(.*?)</div>""", re.S)
 
 
@@ -74,9 +78,35 @@ def parse_folder(html: str):
 
 
 def fetch_folder() -> str:
-    session = new_session()
-    http_get(LIBRARY_URL, session)   # sets the cookie the list handler needs
-    return http_get(FOLDER_LIST_URL, session).text
+    """The folder listing. CE occasionally answers with a page that lists no
+    documents (seen 2026-12-15; fine on a rerun), so an empty listing, or an
+    HTTP error such as the handler's 404 without its cookie, is tried again
+    with a new session. A refusal (BlockedError) is never retried."""
+    for attempt in range(1, FOLDER_TRIES + 1):
+        session = new_session()
+        try:
+            http_get(LIBRARY_URL, session)   # sets the cookie the list handler needs
+            resp = http_get(FOLDER_LIST_URL, session)
+        except requests.HTTPError as exc:
+            if attempt == FOLDER_TRIES:
+                raise
+            problem = str(exc)
+        else:
+            if parse_folder(resp.text) or attempt == FOLDER_TRIES:
+                if attempt > 1:
+                    print(f"Folder read {attempt} of {FOLDER_TRIES}: {describe(resp)}")
+                return resp.text
+            problem = f"no documents listed: {describe(resp)}"
+        wait = FOLDER_RETRY_SECONDS * attempt
+        print(f"Folder read {attempt} of {FOLDER_TRIES} failed ({problem}). "
+              f"Trying again in {wait} s.")
+        time.sleep(wait)
+
+
+def describe(resp) -> str:
+    """What CE sent back, for the log."""
+    start = " ".join(resp.text[:300].split())
+    return f"HTTP {resp.status_code} from {resp.url}, {len(resp.text)} characters, starts {start!r}"
 
 
 def is_bare_filename(title: str) -> bool:
